@@ -1,0 +1,31 @@
+---
+- name: Start MinKMS Service
+  ansible.builtin.systemd:
+    name: minkms
+    state: started
+    enabled: false
+
+- name: Wait for MinKMS service to be active
+  ansible.builtin.systemd:
+    name: minkms
+  register: minkms_service_status
+  retries: 10
+  delay: 3
+  until: minkms_service_status.status.ActiveState == "active"
+  failed_when: false
+
+- name: Fail if MinKMS service is not running
+  ansible.builtin.fail:
+    msg: "MinKMS service is not running. Current state: {{ minkms_service_status.status.ActiveState }}. Check service logs with 'journalctl -u minkms -n 50'"
+  when: minkms_service_status.status.ActiveState != "active"
+
+- name: Capture MinKMS API Key from journalctl logs
+  ansible.builtin.shell: |
+    journalctl -u minkms --no-pager | grep "API Key" | awk '{print $NF}'
+  register: minkms_init_api_key
+  no_log: true
+  changed_when: false
+  retries: 5
+  delay: 2
+  until: minkms_init_api_key.stdout != ""
+  when: minkms_service_status.status.ActiveState == "active"

@@ -1,0 +1,34 @@
+[Unit]
+Description=MinKMS
+Documentation=https://min.io/docs/minkms
+Wants=network-online.target
+After=network-online.target
+AssertFileIsExecutable={{ minkms_install_directory }}/{{ minkms_binary_name }}
+
+[Service]
+WorkingDirectory=/usr/local
+
+User={{ minkms_user }}
+Group={{ minkms_group }}
+ProtectProc=invisible
+
+EnvironmentFile={{ minkms_env_file }}
+ExecStart={{ minkms_install_directory }}/{{ minkms_binary_name }} server $MINIO_KMS_VOLUME $MINIO_KMS_OPTS
+
+# Let systemd restart this service always
+Restart=always
+
+# Specifies the maximum file descriptor number that can be opened by this process
+LimitNOFILE=65536
+
+# Specifies the maximum number of threads this process can create
+TasksMax=infinity
+
+# Disable timeout logic and wait until process is stopped
+TimeoutStopSec=infinity
+SendSIGKILL=no
+
+[Install]
+WantedBy=multi-user.target
+
+# Built for ${project.name}-${project.version} (${project.name})

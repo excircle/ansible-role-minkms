@@ -1,0 +1,233 @@
+---
+- name: Set node_count variable
+  ansible.builtin.set_fact:
+    node_count: "{{ groups['minkms'] | length }}"
+
+- name: Add host entries to /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "{{ hostvars[item].ansible_host }} {{ item }}"
+    create: yes
+    state: present
+  with_items: "{{ groups['minkms'] }}"
+
+- name: Create MinKMS Opt Directory
+  file:
+    path: "{{ minkms_opt_directory }}"
+    state: directory
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    mode: '0755'
+
+- name: Create MinKMS Data Directory
+  file:
+    path: "{{ minkms_data_directory }}"
+    state: directory
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    mode: '0755'
+
+- name: Templating out MinKMS License File
+  ansible.builtin.template:
+    src: minkms-license.j2
+    dest: "{{ minkms_license_file }}"
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    mode: '0644'
+
+- name: Create MinKMS TLS directory
+  file:
+    path: "{{ minkms_tls_directory }}"
+    state: directory
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    mode: '0755'
+  when: minio_use_tls
+
+- name: Create MinKMS TLS/CA directory
+  file:
+    path: "{{ minkms_tls_ca_directory }}"
+    state: directory
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    mode: '0755'
+  when: minio_use_tls
+
+- name: Provision CA cert to TLS/CA directory
+  ansible.builtin.copy:
+    src: "{{ local_minkms_ca_cert }}"
+    dest: "{{ minkms_tls_ca_directory }}"
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_user }}"
+    mode: '0755'
+  when: minio_use_tls
+
+- name: Provision Private Key to TLS directory
+  ansible.builtin.copy:
+    src: "{{ local_minkms_private_cert }}"
+    dest: "{{ minkms_tls_directory }}"
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_user }}"
+    mode: '0755'
+  when: minio_use_tls
+
+- name: Provision Public Key to TLS directory
+  ansible.builtin.copy:
+    src: "{{ local_minkms_public_cert }}"
+    dest: "{{ minkms_tls_directory }}"
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_user }}"
+    mode: '0755'
+  when: minio_use_tls
+
+- name: Check if encrypted HSM key file already exists
+  ansible.builtin.stat:
+    path: "{{ minkms_hsm_enc_key }}"
+  register: hsm_enc_key_stat
+
+- name: Generate Software HSM Key
+  ansible.builtin.shell: "{{ minkms_install_directory }}/{{ minkms_binary_name }} --soft-hsm"
+  register: hsm_generation_output
+  no_log: true
+  failed_when: hsm_generation_output.rc != 0
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+- name: Parse HSM key from generation output
+  ansible.builtin.set_fact:
+    hsm_key_value: "{{ hsm_generation_output.stdout | regex_search('(hsm:aes256:[A-Za-z0-9+/=]+)', '\\1') | first }}"
+  no_log: true
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+- name: Write HSM key to temporary file
+  ansible.builtin.copy:
+    content: "{{ hsm_key_value }}"
+    dest: /tmp/hsm_key_plain.tmp
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+- name: Encrypt HSM key using license file
+  ansible.builtin.shell: |
+    openssl enc -aes-256-cbc -pbkdf2 -in /tmp/hsm_key_plain.tmp -out {{ minkms_hsm_enc_key }} -pass file:{{ minkms_license_file }}
+  no_log: true
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+- name: Remove temporary plaintext HSM key file
+  ansible.builtin.file:
+    path: /tmp/hsm_key_plain.tmp
+    state: absent
+  no_log: true
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+- name: Set permissions on encrypted HSM key file
+  ansible.builtin.file:
+    path: "{{ minkms_hsm_enc_key }}"
+    owner: root
+    group: root
+    mode: '0600'
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+- name: Display administrator reminder about HSM key backup
+  ansible.builtin.debug:
+    msg:
+      - "============================================================"
+      - "IMPORTANT: Software HSM Key Generated"
+      - "============================================================"
+      - "An encrypted HSM key has been generated and stored at:"
+      - "  {{ minkms_hsm_enc_key }}"
+      - ""
+      - "ACTION REQUIRED:"
+      - "1. Decrypt and backup the HSM key using this command:"
+      - "   openssl enc -d -aes-256-cbc -pbkdf2 -in {{ minkms_hsm_enc_key }} -pass file:{{ minkms_license_file }}"
+      - ""
+      - "2. Store the HSM key securely (password manager, vault, etc.)"
+      - ""
+      - "3. After backing up, manually delete the encrypted file:"
+      - "   rm {{ minkms_hsm_enc_key }}"
+      - ""
+      - "WARNING: Without this HSM key, you CANNOT decrypt any data"
+      - "in your KMS cluster. Keep it secure!"
+      - "============================================================"
+  when:
+    - not hsm_enc_key_stat.stat.exists
+    - not minkms_skip_enc_key_generation
+
+
+- name: Decrypt HSM key for configuration use
+  ansible.builtin.shell: |
+    openssl enc -d -aes-256-cbc -pbkdf2 -in {{ minkms_hsm_enc_key }} -pass file:{{ minkms_license_file }}
+  register: decrypted_hsm_key
+  no_log: true
+  changed_when: false
+  when: hsm_key_value is not defined
+
+- name: Set HSM key value from decryption
+  ansible.builtin.set_fact:
+    hsm_key_value: "{{ decrypted_hsm_key.stdout }}"
+  no_log: true
+  when: hsm_key_value is not defined
+
+- name: Templating out MinKMS Defaults File
+  ansible.builtin.template:
+    src: minkms.j2
+    dest: "{{ minkms_env_file }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Templating out MinKMS Config YAML File
+  ansible.builtin.template:
+    src: minkms-yaml-config.j2
+    dest: "{{ minkms_config_yaml_file }}"
+    owner: "{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    mode: '0644'
+
+- name: Templating out MinKMS SystemD Service File
+  ansible.builtin.template:
+    src: minkms.service.j2
+    dest: "{{ minkms_systemd_service_file }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Copy CA certificate to OS Trust Store location
+  ansible.builtin.copy:
+    src: "{{ minkms_tls_ca_directory }}/ca.pem"
+    dest: "{{ ca_trust_store_location }}"
+    remote_src: yes
+    owner: root
+    group: root
+    mode: '0644'
+  when: minio_use_tls
+  register: ca_cert_copied
+
+- name: Update CA certificates trust store
+  ansible.builtin.command: update-ca-certificates
+  when:
+    - minio_use_tls
+    - ca_cert_copied.changed
+
+- name: use openssl to verify MinKMS TLS certificate
+  ansible.builtin.command: >
+    openssl verify {{ minkms_tls_directory }}/public.crt
+  register: openssl_verify_result
+
+- name: Fail if MinKMS TLS certificate verification fails
+  ansible.builtin.fail:
+    msg: "MinKMS TLS certificate verification failed: {{ openssl_verify_result.stdout }}"
+  when: openssl_verify_result.rc != 0

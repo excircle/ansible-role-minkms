@@ -1,0 +1,57 @@
+---
+timezone: 'America/Los_Angeles'
+
+minkms_group: 'minkms'
+minkms_user: 'minkms'
+minkms_create_account: true
+
+minio_install_directory: /usr/local/bin
+minkms_install_directory: /usr/local/bin
+minkms_binary_name: minkms
+minio_env_file: /etc/default/minio
+minkms_env_file: /etc/default/minkms
+minkms_config_yaml_file: /opt/minkms/config.yaml
+minkms_opt_directory: /opt/minkms
+minkms_data_directory: /mnt/minkms/keystore
+minio_use_tls: true
+minkms_tls_directory: "{{ minkms_opt_directory }}/certs"
+minkms_tls_ca_directory: "{{ minkms_tls_directory }}/CAs"
+ca_trust_filename: ca.crt
+ca_trust_store_location: /usr/local/share/ca-certificates/{{ ca_trust_filename }}
+local_minio_certs_dir: ".certs"
+local_minkms_ca_cert: "certs/ca.pem"
+local_minkms_private_cert: "certs/private.key"
+local_minkms_public_cert: "certs/public.crt"
+minkms_license_file: "{{ minkms_opt_directory }}/license"
+minkms_hsm_enc_key: /opt/minkms/hsm_key.enc
+minkms_skip_enc_key_generation: false
+minio_volumes_entry_present: true
+minio_pre_check: true
+minkms_systemd_service_file: /usr/lib/systemd/system/minkms.service
+minio_use_yaml_config_file: false
+
+minio_root_user: miniominio
+minio_root_password: miniominio
+minio_use_static_key: false
+minio_static_key_name: "myminio_key"
+minio_static_key_value: ""
+
+minio_server_use_local: false
+minkms_server_local_path: "./binaries/minkms"
+minio_client_use_local: false
+minio_client_local_path: "./binaries/mc"
+
+minio_service_port: 9000
+minio_api_address: "--address 0.0.0.0:{{ 9000 }}"
+minio_console_port: 9001
+minio_console_port_address: "--console-address 0.0.0.0:{{ 9001 }}"
+minio_certs_dir_arg: "--certs-dir {{ minio_tls_directory }}"
+minio_server_opts: "{{ minio_api_address }} {{ minio_console_port_address }} {% if minio_use_yaml_config_file %}--config /etc/default/config.yaml{% endif %} {% if minio_use_tls %}{{ minio_certs_dir_arg }}{% endif %}"
+
+
+minio_flavor: "aistor"
+minio_binary_arch: "linux-amd64"
+minkms_release: "minkms"
+minio_archive: "{{ 'archive/' if minkms_release != 'minkms' else '' }}"
+
+minkms_binary_url: "https://dl.min.io/aistor/minkms/release/{{ minio_binary_arch }}/{{ minio_archive }}{{ minkms_release }}"

@@ -1,0 +1,12 @@
+---
+- name: Install MinKMS Server Binary
+  ansible.builtin.include_tasks: 01-minkms-binary-install.yaml
+
+- name: Provision MinKMS Default Files and TLS Configurations
+  ansible.builtin.include_tasks: 02-minkms-defaults-and-tls-config.yaml
+
+- name: Post-Start MinKMS Tasks
+  ansible.builtin.include_tasks: 03-minkms-post-start.yaml
+
+# - name: Configuring MinIO system
+#   ansible.builtin.include_tasks: 03-minio-defaults-and-tls-config.yaml

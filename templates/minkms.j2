@@ -1,0 +1,23 @@
+# MinKMS defaults file
+# Set to the path of the license file
+MINIO_LICENSE={{ minkms_license_file }}
+
+# Use the output of minkms --soft-hsm
+# from the previous step to replace HSMKEYVALUE
+
+MINIO_KMS_HSM_KEY={{ hsm_key_value }}
+
+# The location where MinKMS stores data
+# The minkms-user must have read/write/list access to this directory
+# Create the directory if it does not already exist
+#
+# In production environments this should be the drive or 
+# storage volume on which you intend to store your MinKMS-managed keys
+
+MINIO_KMS_VOLUME={{ minkms_data_directory }}
+
+# Specify any CLI options to pass to the `minkms server` command
+# Below we specify the path to the MinKMS config file we will create
+# in a later step
+
+MINIO_KMS_OPTS="--config {{ minkms_config_yaml_file }}"

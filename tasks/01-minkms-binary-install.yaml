@@ -1,0 +1,54 @@
+---
+##################
+###   MinKMS   ###
+##################
+
+- name: Check if MinKMS Server binary exists
+  ansible.builtin.stat:
+    path: "{{ minkms_install_directory }}/{{ minkms_binary_name }}"
+  register: minkms_binary
+
+- name: Check if local MinKMS server binary exists (for binary copy)
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ minkms_server_local_path }}"
+  register: local_minkms_server
+  when: minio_server_use_local | default(false)
+
+- name: Copy local MinIO server binary to nodes
+  ansible.builtin.copy:
+    src: "{{ minkms_server_local_path }}"
+    dest: "{{ minkms_install_directory }}/{{ minkms_binary_name }}"
+    mode: '0755'
+    owner: root
+    group: root
+  become: true
+  when: 
+    - minio_server_use_local | default(false)
+    - local_minkms_server.stat.exists
+    - not minkms_binary.stat.exists
+
+- name: Download MinIO Server Binary
+  ansible.builtin.get_url:
+    url: "{{ minkms_binary_url }}"
+    dest: "{{ minkms_install_directory }}/{{ minkms_binary_name }}"
+    mode: '0755'
+  become: true
+  when: 
+    - not minkms_binary.stat.exists
+    - not (minio_server_use_local | default(false)) or not local_minkms_server.stat.exists
+
+
+- name: Create minkms-user group
+  ansible.builtin.group:
+    name: "{{ minkms_group }}"
+    system: true
+
+- name: Create minkms-user user
+  ansible.builtin.user:
+    name: "{{ minkms_user }}"
+    home: "/home/{{ minkms_user }}"
+    group: "{{ minkms_group }}"
+    system: true
+    create_home: true
